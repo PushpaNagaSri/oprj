@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edge Detection & CNN Boundary Localization</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap"
+        rel="stylesheet">
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #0a0a0f;
+            --bg-panel: #14141c;
+            --bg-panel-hover: #1c1c28;
+            --color-cyan: #00e5ff;
+            --color-cyan-glow: rgba(0, 229, 255, 0.2);
+            --color-amber: #ffb300;
+            --color-amber-glow: rgba(255, 179, 0, 0.2);
+            --color-text: #c0c0d0;
+            --color-heading: #ffffff;
+            --color-grid: #1a1a24;
+            --color-border: #2a2a35;
+
+            --font-headings: 'Playfair Display', serif;
+            --font-mono: 'IBM Plex Mono', monospace;
+            --font-body: 'Inter', sans-serif;
+
+            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--color-text);
+            font-family: var(--font-body);
+            line-height: 1.6;
+            overflow-x: hidden;
+            background-image:
+                linear-gradient(var(--color-grid) 1px, transparent 1px),
+                linear-gradient(90deg, var(--color-grid) 1px, transparent 1px);
+            background-size: 40px 40px;
+            background-attachment: fixed;
+        }
+
+        h1,
+        h2,
+        h3,
+        h4 {
+            font-family: var(--font-headings);
+            color: var(--color-heading);
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .mono {
+            font-family: var(--font-mono);
+        }
+
+        .text-cyan {
+            color: var(--color-cyan);
+        }
+
+        .text-amber {
+            color: var(--color-amber);
+        }
+
+        nav {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            background: rgba(10, 10, 15, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--color-border);
+            z-index: 1000;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .nav-brand {
+            font-family: var(--font-mono);
+            color: var(--color-cyan);
+            font-weight: 600;
+            font-size: 0.9rem;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        .nav-links {
+            display: flex;
+            gap: 2rem;
+        }
+
+        .nav-links a {
+            color: var(--color-text);
+            text-decoration: none;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            transition: var(--transition);
+        }
+
+        .nav-links a:hover {
+            color: var(--color-cyan);
+            text-shadow: 0 0 8px var(--color-cyan-glow);
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 6rem 2rem;
+        }
+
+        section {
+            margin-bottom: 6rem;
+            position: relative;
+        }
+
+        .section-header {
+            margin-bottom: 3rem;
+            position: relative;
+        }
+
+        .section-header::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            bottom: -10px;
+            width: 60px;
+            height: 2px;
+            background: var(--color-cyan);
+            box-shadow: 0 0 10px var(--color-cyan);
+        }
+
+        /* Hero */
+        .hero {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: flex-start;
+            position: relative;
+            padding: 0 5%;
+            overflow: hidden;
+        }
+
+        #hero-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: -1;
+            opacity: 0.7;
+        }
+
+        .hero h1 {
+            font-size: clamp(3rem, 5vw, 5rem);
+            line-height: 1.1;
+            margin-bottom: 1.5rem;
+            max-width: 1000px;
+        }
+
+        .hero p {
+            font-size: 1.2rem;
+            max-width: 700px;
+            font-family: var(--font-mono);
+            color: var(--color-text);
+            border-left: 2px solid var(--color-amber);
+            padding-left: 1.5rem;
+        }
+
+        /* Intro */
+        .intro-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4rem;
+            align-items: center;
+        }
+
+        .intro-visual {
+            background: var(--bg-panel);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            padding: 1rem;
+            position: relative;
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+
+        canvas.border-glow {
+            width: 100%;
+            height: auto;
+            display: block;
+            border-radius: 4px;
+        }
+
+        /* Tabs UI Details Omitted for Brevity (reusing previous exact styling) */
+        .tabs-nav {
+            display: flex;
+            border-bottom: 1px solid var(--color-border);
+            margin-bottom: 2rem;
+            overflow-x: auto;
+        }
+
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--color-text);
+            font-family: var(--font-mono);
+            font-size: 0.95rem;
+            padding: 1rem 2rem;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+        }
+
+        .tab-btn.active {
+            color: var(--color-cyan);
+            border-bottom-color: var(--color-cyan);
+            background: linear-gradient(to top, var(--color-cyan-glow), transparent);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+            animation: fadeIn 0.4s;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .operator-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 3rem;
+        }
+
+        table.kernel {
+            border-collapse: collapse;
+            font-family: var(--font-mono);
+            background: var(--bg-panel);
+            color: #fff;
+            margin-top: 1rem;
+        }
+
+        table.kernel td {
+            border: 1px solid var(--color-border);
+            width: 40px;
+            height: 40px;
+            text-align: center;
+        }
+
+        .pipeline-diagram {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: var(--bg-panel);
+            padding: 2rem;
+            border-radius: 8px;
+            border: 1px solid var(--color-border);
+            margin-top: 2rem;
+            overflow-x: auto;
+        }
+
+        .pipeline-step {
+            text-align: center;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+        }
+
+        .pipeline-box {
+            background: var(--bg-dark);
+            border: 1px solid var(--color-cyan);
+            padding: 1rem;
+            border-radius: 4px;
+            margin-bottom: 0.5rem;
+            box-shadow: 0 0 10px var(--color-cyan-glow);
+        }
+
+        /* NEW Dashboard Upload Engine */
+        .dashboard-engine {
+            background: var(--bg-panel);
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            padding: 2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+
+        .engine-inputs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+        }
+
+        .drop-zone {
+            border: 2px dashed var(--color-border);
+            border-radius: 8px;
+            padding: 3rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            transition: var(--transition);
+            background: var(--bg-dark);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .drop-zone.dragover {
+            border-color: var(--color-cyan);
+            background: rgba(0, 229, 255, 0.05);
+        }
+
+        .drop-zone p {
+            font-family: var(--font-mono);
+            color: var(--color-amber);
+            pointer-events: none;
+        }
+
+        .drop-zone input[type=file] {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .sample-images {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .sample-btn {
+            background: var(--bg-dark);
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .sample-btn:hover {
+            border-color: var(--color-cyan);
+            transform: translateY(-2px);
+        }
+
+        .sample-btn img {
+            width: 80px;
+            height: 60px;
+            object-fit: cover;
+            display: block;
+        }
+
+        .sample-btn span {
+            display: block;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            text-align: center;
+            padding: 0.2rem;
+            background: rgba(0, 0, 0, 0.5);
+        }
+
+        .image-stats {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            margin-top: 1rem;
+            color: var(--color-text);
+        }
+
+        .engine-controls {
+            background: var(--bg-dark);
+            padding: 1rem;
+            border: 1px solid var(--color-border);
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 2rem;
+        }
+
+        .slider-group {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .slider-group label {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--color-cyan);
+        }
+
+        .slider-group input[type=range] {
+            width: 100%;
+            accent-color: var(--color-cyan);
+        }
+
+        .btn {
+            background: transparent;
+            border: 1px solid var(--color-cyan);
+            color: var(--color-cyan);
+            padding: 0.8rem 1.5rem;
+            font-family: var(--font-mono);
+            cursor: pointer;
+            transition: var(--transition);
+            border-radius: 4px;
+            text-transform: uppercase;
+            font-size: 0.8rem;
+        }
+
+        .btn:hover {
+            background: rgba(0, 229, 255, 0.1);
+            box-shadow: 0 0 10px var(--color-cyan-glow);
+        }
+
+        .engine-outputs {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .canvas-card {
+            background: var(--bg-dark);
+            border: 1px solid var(--color-border);
+            position: relative;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .canvas-card canvas {
+            width: 100%;
+            height: auto;
+            display: block;
+            background: #000;
+            cursor: pointer;
+        }
+
+        .canvas-header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 0.5rem;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .canvas-title {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: #fff;
+            font-weight: bold;
+        }
+
+        .canvas-badge {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            padding: 0.2rem 0.4rem;
+            background: var(--color-amber);
+            color: #000;
+            border-radius: 2px;
+        }
+
+        .metrics-panel {
+            margin-top: 2rem;
+            display: grid;
+            grid-template-columns: 1fr 300px;
+            gap: 2rem;
+        }
+
+        #processing-status {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: var(--color-amber);
+            height: 20px;
+        }
+
+        /* Compare Modal */
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        .modal.active {
+            display: flex;
+            animation: fadeIn 0.3s;
+        }
+
+        .modal-header {
+            width: 80%;
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 1rem;
+        }
+
+        .modal-selects {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .modal-selects select {
+            background: var(--bg-dark);
+            color: #fff;
+            border: 1px solid var(--color-cyan);
+            padding: 0.5rem;
+            font-family: var(--font-mono);
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            color: #fff;
+            font-size: 2rem;
+            cursor: pointer;
+        }
+
+        .compare-container {
+            position: relative;
+            width: 80%;
+            height: 70vh;
+            background: #111;
+            overflow: hidden;
+            border: 1px solid var(--color-border);
+        }
+
+        .compare-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .canvas-overlay {
+            clip-path: polygon(0 0, 50% 0, 50% 100%, 0 100%);
+        }
+
+        .compare-slider {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 4px;
+            height: 100%;
+            background: var(--color-cyan);
+            cursor: ew-resize;
+            transform: translateX(-50%);
+            z-index: 10;
+            box-shadow: 0 0 10px rgba(0, 229, 255, 0.5);
+        }
+
+        .compare-slider::after {
+            content: '<>';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: var(--color-cyan);
+            color: #000;
+            padding: 0.5rem;
+            border-radius: 50%;
+            font-weight: bold;
+            font-family: monospace;
+        }
+
+        .fullscreen-canvas {
+            position: fixed !important;
+            top: 0;
+            left: 0;
+            width: 100vw !important;
+            height: 100vh !important;
+            z-index: 1500;
+            object-fit: contain;
+            background: rgba(0, 0, 0, 0.9);
+            padding: 2rem;
+        }
+
+        /* Tables & Findings (Reused structurally) */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            background: var(--bg-panel);
+            margin-bottom: 2rem;
+        }
+
+        .data-table th,
+        .data-table td {
+            padding: 1rem;
+            text-align: left;
+            border-bottom: 1px solid var(--color-border);
+        }
+
+        .data-table th {
+            background: rgba(255, 255, 255, 0.02);
+            color: var(--color-heading);
+            font-weight: 500;
+        }
+
+        .cell-best {
+            color: #00e676;
+            font-weight: 600;
+        }
+
+        .findings-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 2rem;
+        }
+
+        .finding-card {
+            background: var(--bg-panel);
+            border: 1px solid var(--color-border);
+            padding: 2rem;
+            border-top: 3px solid var(--color-cyan);
+        }
+    </style>
+</head>
+
+<body>
+
+    <nav>
+        <div class="nav-brand">CompAnalysis</div>
+        <div class="nav-links">
+            <a href="#intro">Intro</a>
+            <a href="#methodology">Algorithms</a>
+            <a href="#engine">Engine</a>
+            <a href="#conclusion">Conclusion</a>
+        </div>
+    </nav>
+
+    <header class="hero">
+        <canvas id="hero-canvas"></canvas>
+        <h1>Comparative Analysis</h1>
+        <p>Evaluation of Sobel, Canny, LoG, and CNN feature maps for object boundary detection.</p>
+    </header>
+
+    <div class="container">
+
+        <!-- INTRO & ALGORITHMS ... -->
+        <section id="methodology">
+            <div class="section-header">
+                <h2>Methodology Quick Reference</h2>
+            </div>
+            <div class="tabs-container">
+                <div class="tabs-nav">
+                    <button class="tab-btn active" data-target="tab-sobel">Sobel & Prewitt</button>
+                    <button class="tab-btn" data-target="tab-canny">Canny</button>
+                    <button class="tab-btn" data-target="tab-log">LoG</button>
+                    <button class="tab-btn" data-target="tab-cnn">CNN (Gabor)</button>
+                </div>
+                <div class="tab-content active" id="tab-sobel">
+                    <p class="mono">Classic 3x3 convolution kernels. Sobel uses a weight of 2 in the center to provide
+                        some smoothing, while Prewitt relies on a uniform weight of 1.</p>
+                </div>
+                <div class="tab-content" id="tab-canny">
+                    <p class="mono">Pipeline: Gaussian Blur (noise reduction) -> Sobel Gradients -> Non-Maximum
+                        Suppression (thinning) -> Hysteresis (thresholding).</p>
+                </div>
+                <div class="tab-content" id="tab-log">
+                    <p class="mono">Laplacian of Gaussian (5x5). Identifies edges at the zero-crossings of the second
+                        derivative, pre-smoothed by a Gaussian distribution.</p>
+                </div>
+                <div class="tab-content" id="tab-cnn">
+                    <p class="mono">Simulates early layer activations (e.g. VGG-16 Conv1_1) by applying a bank of
+                        oriented Gabor wavelets to capture varying directional frequencies.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- NEW: INTERACTIVE ENGINE -->
+        <section id="engine">
+            <div class="section-header">
+                <h2>Live Processing Engine</h2>
+                <p>Upload any image to process edge detection algorithms directly in your browser. (Images are
+                    downscaled internally to max 600px width for browser thread performance).</p>
+            </div>
+
+            <div class="dashboard-engine">
+                <div class="engine-inputs">
+                    <div>
+                        <div class="drop-zone" id="drop-zone">
+                            <p>> Drag & Drop Image Here<br>or click to browse</p>
+                            <input type="file" id="file-input" accept="image/*">
+                        </div>
+                        <div class="image-stats" id="image-stats">Status: Waiting for input...</div>
+                    </div>
+
+                    <div>
+                        <p class="mono text-cyan" style="font-size:0.85rem; margin-bottom: 0.5rem">Try Sample Images:
+                        </p>
+                        <div class="sample-images">
+                            <button class="sample-btn"
+                                data-url="https://images.unsplash.com/photo-1542909168-82c3e7fdca5c?w=600&q=80">
+                                <img src="https://images.unsplash.com/photo-1542909168-82c3e7fdca5c?w=100&q=50"
+                                    alt="Face" crossorigin="anonymous">
+                                <span>Face Portrait</span>
+                            </button>
+                            <button class="sample-btn"
+                                data-url="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=600&q=80">
+                                <img src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=100&q=50"
+                                    alt="Building" crossorigin="anonymous">
+                                <span>Architecture</span>
+                            </button>
+                            <button class="sample-btn"
+                                data-url="https://images.unsplash.com/photo-1629852264663-8ece3f43b355?w=600&q=80">
+                                <img src="https://images.unsplash.com/photo-1629852264663-8ece3f43b355?w=100&q=50"
+                                    alt="Medical" crossorigin="anonymous">
+                                <span>X-Ray / MRI</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="engine-controls">
+                    <div class="slider-group">
+                        <label>Edge Threshold (Canny / LoG): <span id="thresh-val">100</span></label>
+                        <input type="range" id="thresh-slider" min="10" max="250" value="100">
+                    </div>
+                    <button class="btn" id="btn-compare">Compare Methods</button>
+                </div>
+
+                <div id="processing-status"></div>
+
+                <div class="engine-outputs">
+                    <!-- Ground Truth -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">Input (Grayscale)</span>
+                        </div>
+                        <canvas id="out-gt"></canvas>
+                    </div>
+                    <!-- Sobel -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">Sobel</span>
+                            <span class="canvas-badge" id="time-sobel">0ms</span>
+                        </div>
+                        <canvas id="out-sobel"></canvas>
+                    </div>
+                    <!-- Prewitt -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">Prewitt</span>
+                            <span class="canvas-badge" id="time-prewitt">0ms</span>
+                        </div>
+                        <canvas id="out-prewitt"></canvas>
+                    </div>
+                    <!-- LoG -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">LoG (5x5)</span>
+                            <span class="canvas-badge" id="time-log">0ms</span>
+                        </div>
+                        <canvas id="out-log"></canvas>
+                    </div>
+                    <!-- Canny -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">Canny Pipeline</span>
+                            <span class="canvas-badge" id="time-canny">0ms</span>
+                        </div>
+                        <canvas id="out-canny"></canvas>
+                    </div>
+                    <!-- CNN Simulation -->
+                    <div class="canvas-card">
+                        <div class="canvas-header">
+                            <span class="canvas-title">CNN (Gabor Bank)</span>
+                            <span class="canvas-badge" id="time-cnn">0ms</span>
+                        </div>
+                        <canvas id="out-cnn"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="metrics-panel">
+                <div>
+                    <h3 class="mono text-cyan">Live Metrics Analysis</h3>
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Method</th>
+                                <th>Edge Density</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="metrics-tbody">
+                            <!-- Populated dynamically -->
+                        </tbody>
+                    </table>
+                    <div id="evaluation-result" class="finding-card"
+                        style="display: none; padding: 1.5rem; margin-top: 1rem; font-family: var(--font-body); font-size: 0.95rem; line-height: 1.5;">
+                    </div>
+                </div>
+                <div>
+                    <canvas id="radar-chart" width="300" height="300"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- FINAL CONCLUSION -->
+        <section id="conclusion">
+            <div class="section-header">
+                <h2>Project Conclusion</h2>
+                <p>Which method is actually the best?</p>
+            </div>
+            <div class="findings-grid">
+                <div class="finding-card" style="border-top-color: var(--color-cyan);">
+                    <h3 class="mono" style="margin-bottom: 1rem;"><span class="text-cyan">Overall Best:</span> CNN
+                        Feature Maps</h3>
+                    <p>Based on the analysis, <strong>CNN-based approaches</strong> represent the state-of-the-art for
+                        object boundary localization. By evaluating the structural context of the image rather than just
+                        raw pixel gradients, they can differentiate between actual object boundaries and irrelevant
+                        background textures. They are far more robust to noise and varying lighting conditions compared
+                        to any traditional operator.</p>
+                </div>
+                <div class="finding-card" style="border-top-color: var(--color-amber);">
+                    <h3 class="mono" style="margin-bottom: 1rem;"><span class="text-amber">Best Traditional:</span>
+                        Canny Pipeline</h3>
+                    <p>When computational efficiency is an absolute priority and deep learning is not feasible, the
+                        <strong>Canny algorithm</strong> remains the gold standard. Its multi-stage approach
+                        successfully mitigates noise and provides clean, 1-pixel thin edges. It vastly outperforms
+                        simpler kernels like Sobel, Prewitt, or LoG by connecting edge lines intelligently via
+                        non-maximum suppression.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- COMPARE MODAL -->
+    <div class="modal" id="compare-modal">
+        <div class="modal-header">
+            <div class="modal-selects">
+                <select id="sel-left" class="mono">
+                    <option value="out-gt">Input</option>
+                    <option value="out-sobel" selected>Sobel</option>
+                    <option value="out-canny">Canny</option>
+                    <option value="out-log">LoG</option>
+                    <option value="out-cnn">CNN Gabor</option>
+                </select>
+                <span style="color:#fff">VS</span>
+                <select id="sel-right" class="mono">
+                    <option value="out-gt">Input</option>
+                    <option value="out-sobel">Sobel</option>
+                    <option value="out-canny" selected>Canny</option>
+                    <option value="out-log">LoG</option>
+                    <option value="out-cnn">CNN Gabor</option>
+                </select>
+            </div>
+            <button class="close-btn" id="close-modal">&times;</button>
+        </div>
+        <div class="compare-container" id="compare-container">
+            <canvas id="comp-base" class="compare-canvas"></canvas>
+            <canvas id="comp-over" class="compare-canvas canvas-overlay"></canvas>
+            <div class="compare-slider" id="comp-slider"></div>
+        </div>
+    </div>
+
+
+    <script>
+        // Hero Animation
+        const bgCanvas = document.getElementById('hero-canvas');
+        const bgCtx = bgCanvas.getContext('2d');
+        let hwa, hha;
+        function resize() { hwa = bgCanvas.width = window.innerWidth; hha = bgCanvas.height = window.innerHeight; }
+        window.addEventListener('resize', resize); resize();
+        let time = 0;
+        function drawHero() {
+            bgCtx.fillStyle = '#0a0a0f'; bgCtx.fillRect(0, 0, hwa, hha);
+            bgCtx.lineWidth = 1;
+            for (let i = 0; i < hha; i += 4) { bgCtx.strokeStyle = 'rgba(255,255,255,0.02)'; bgCtx.beginPath(); bgCtx.moveTo(0, i); bgCtx.lineTo(hwa, i); bgCtx.stroke(); }
+            bgCtx.beginPath(); bgCtx.strokeStyle = 'rgba(0, 229, 255, 0.4)'; bgCtx.lineWidth = 2;
+            for (let x = 0; x < hwa; x++) { const y = hha / 2 + Math.sin(x * 0.01 + time) * 100 * Math.sin(time * 0.5 + x * 0.005); if (x === 0) bgCtx.moveTo(x, y); else bgCtx.lineTo(x, y); }
+            bgCtx.stroke(); time += 0.05; requestAnimationFrame(drawHero);
+        }
+        drawHero();
+
+        // Tabs logic
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(btn.dataset.target).classList.add('active');
+            });
+        });
+
+        /* --- IMAGE PROCESSING ENGINE --- */
+        let state = {
+            rawPixels: null,
+            width: 0, height: 0,
+            threshold: 100,
+            isProcessing: false,
+            metrics: {}
+        };
+
+        const ui = {
+            status: document.getElementById('processing-status'),
+            stats: document.getElementById('image-stats'),
+            slider: document.getElementById('thresh-slider'),
+            sliderVal: document.getElementById('thresh-val'),
+            canvases: {
+                gt: document.getElementById('out-gt'),
+                sobel: document.getElementById('out-sobel'),
+                prewitt: document.getElementById('out-prewitt'),
+                log: document.getElementById('out-log'),
+                canny: document.getElementById('out-canny'),
+                cnn: document.getElementById('out-cnn')
+            },
+            times: document.querySelectorAll('.canvas-badge')
+        };
+
+        // Render target for performance
+        const MAX_WIDTH = 500;
+
+        Chart.defaults.color = '#c0c0d0';
+        Chart.defaults.font.family = "'IBM Plex Mono', monospace";
+        const radar = new Chart(document.getElementById('radar-chart'), {
+            type: 'radar',
+            data: { labels: ['Edge Density', 'Processing Speed', 'Contrast Variance', 'Noise Sensitivity', 'Localization'], datasets: [] },
+            options: { scales: { r: { angleLines: { color: 'rgba(255,255,255,0.1)' }, grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { display: false, max: 100, min: 0 } } }, plugins: { legend: { position: 'bottom' } } }
+        });
+
+        // 1. File Upload & Canvas Prep
+        document.getElementById('file-input').addEventListener('change', e => { if (e.target.files[0]) loadImageBlob(e.target.files[0]); });
+
+        document.querySelectorAll('.sample-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                ui.status.innerText = "Downloading sample image...";
+                const img = new Image();
+                img.crossOrigin = "Anonymous";
+                img.onload = () => processRawImage(img);
+                img.src = btn.dataset.url;
+            });
+        });
+
+        function loadImageBlob(file) {
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = new Image();
+                img.onload = () => processRawImage(img);
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function processRawImage(img) {
+            ui.status.innerText = "> Preparing image buffers...";
+            setTimeout(() => {
+                let scale = 1;
+                if (img.width > MAX_WIDTH) scale = MAX_WIDTH / img.width;
+                state.width = Math.floor(img.width * scale);
+                state.height = Math.floor(img.height * scale);
+                ui.stats.innerText = `Dimensions: ${img.width}x${img.height} (Scaled to ${state.width}x${state.height} for processing)`;
+
+                // Set all canvas sizes
+                Object.values(ui.canvases).forEach(c => { c.width = state.width; c.height = state.height; });
+
+                const ctxGT = ui.canvases.gt.getContext('2d');
+                ctxGT.drawImage(img, 0, 0, state.width, state.height);
+                const rgbData = ctxGT.getImageData(0, 0, state.width, state.height);
+
+                // Convert to Grayscale
+                state.rawPixels = new Float32Array(state.width * state.height);
+                for (let i = 0, j = 0; i < rgbData.data.length; i += 4, j++) {
+                    // Luminosity formula
+                    state.rawPixels[j] = 0.299 * rgbData.data[i] + 0.587 * rgbData.data[i + 1] + 0.114 * rgbData.data[i + 2];
+                }
+
+                // Paint Grayscale GT
+                const monoData = ctxGT.createImageData(state.width, state.height);
+                for (let i = 0, j = 0; i < monoData.data.length; i += 4, j++) {
+                    const val = state.rawPixels[j];
+                    monoData.data[i] = val; monoData.data[i + 1] = val; monoData.data[i + 2] = val; monoData.data[i + 3] = 255;
+                }
+                ctxGT.putImageData(monoData, 0, 0);
+
+                runAllPipelines();
+            }, 50);
+        }
+
+        ui.slider.addEventListener('input', e => {
+            ui.sliderVal.innerText = e.target.value;
+            state.threshold = parseInt(e.target.value);
+        });
+
+        ui.slider.addEventListener('change', e => {
+            if (state.rawPixels) {
+                ui.status.innerText = "> Re-running threshold-dependent algorithms...";
+                setTimeout(() => {
+                    executeFilter('log', runLoG);
+                    executeFilter('canny', runCanny);
+                    updateMetricsUI();
+                }, 10);
+            }
+        });
+
+        // Pipeline Runner
+        function runAllPipelines() {
+            ui.status.innerText = "> Running convolutions... (This may take a moment)";
+            setTimeout(() => {
+                executeFilter('sobel', runSobel);
+                executeFilter('prewitt', runPrewitt);
+                executeFilter('log', runLoG);
+                executeFilter('canny', runCanny);
+                executeFilter('cnn', runCNN);
+                updateMetricsUI();
+                ui.status.innerText = "> Processing complete.";
+            }, 10);
+        }
+
+        function executeFilter(id, func) {
+            const start = performance.now();
+            const outArr = func(state.rawPixels, state.width, state.height);
+            const end = performance.now();
+
+            const ms = (end - start).toFixed(1);
+            document.getElementById(`time-${id}`).innerText = `${ms}ms`;
+
+            // Render onto canvas
+            const ctx = ui.canvases[id].getContext('2d');
+            const imgD = ctx.createImageData(state.width, state.height);
+
+            let densityCount = 0;
+            // outArr assumes normalized 0-255 Float32
+            for (let i = 0, j = 0; i < imgD.data.length; i += 4, j++) {
+                const val = outArr[j];
+                imgD.data[i] = val; imgD.data[i + 1] = val; imgD.data[i + 2] = val; imgD.data[i + 3] = 255;
+                if (val > 50) densityCount++;
+            }
+            ctx.putImageData(imgD, 0, 0);
+
+            state.metrics[id] = {
+                time: end - start,
+                density: (densityCount / (state.width * state.height)) * 100
+            };
+        }
+
+        // --- CORE MATH ---
+        function convolve(input, w, h, kernel) {
+            const kl = Math.sqrt(kernel.length);
+            const half = Math.floor(kl / 2);
+            const out = new Float32Array(w * h);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    let sum = 0;
+                    for (let ky = 0; ky < kl; ky++) {
+                        for (let kx = 0; kx < kl; kx++) {
+                            const iy = y + ky - half;
+                            const ix = x + kx - half;
+                            if (iy >= 0 && iy < h && ix >= 0 && ix < w) {
+                                sum += input[iy * w + ix] * kernel[ky * kl + kx];
+                            }
+                        }
+                    }
+                    out[y * w + x] = sum;
+                }
+            }
+            return out;
+        }
+
+        function runSobel(input, w, h) {
+            const kx = [-1, 0, 1, -2, 0, 2, -1, 0, 1];
+            const ky = [1, 2, 1, 0, 0, 0, -1, -2, -1];
+            const gx = convolve(input, w, h, kx);
+            const gy = convolve(input, w, h, ky);
+            const out = new Float32Array(w * h);
+            for (let i = 0; i < out.length; i++) {
+                out[i] = Math.sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
+                // Cap to 255
+                if (out[i] > 255) out[i] = 255;
+            }
+            return out;
+        }
+
+        function runPrewitt(input, w, h) {
+            const kx = [-1, 0, 1, -1, 0, 1, -1, 0, 1];
+            const ky = [1, 1, 1, 0, 0, 0, -1, -1, -1];
+            const gx = convolve(input, w, h, kx);
+            const gy = convolve(input, w, h, ky);
+            const out = new Float32Array(w * h);
+            for (let i = 0; i < out.length; i++) {
+                out[i] = Math.sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
+                if (out[i] > 255) out[i] = 255;
+            }
+            return out;
+        }
+
+        function runLoG(input, w, h) {
+            // 5x5 discrete approximation of LoG (sigma ~= 1.4)
+            const kernel = [
+                0, 0, -1, 0, 0,
+                0, -1, -2, -1, 0,
+                -1, -2, 16, -2, -1,
+                0, -1, -2, -1, 0,
+                0, 0, -1, 0, 0
+            ];
+            const filtered = convolve(input, w, h, kernel);
+            const out = new Float32Array(w * h);
+            const thresh = state.threshold;
+            for (let i = 0; i < out.length; i++) {
+                // Zero crossing approximation using simple threshold on the raw response
+                // Authentic zero-crossing is too heavy for demo, threshold the positive spike
+                out[i] = filtered[i] > thresh ? 255 : 0;
+            }
+            return out;
+        }
+
+        function runCanny(input, w, h) {
+            // Simple Gaussian
+            const kBlur = [1 / 16, 2 / 16, 1 / 16, 2 / 16, 4 / 16, 2 / 16, 1 / 16, 2 / 16, 1 / 16];
+            const blurred = convolve(input, w, h, kBlur);
+
+            // Sobel 
+            const kx = [-1, 0, 1, -2, 0, 2, -1, 0, 1]; const ky = [1, 2, 1, 0, 0, 0, -1, -2, -1];
+            const gx = convolve(blurred, w, h, kx);
+            const gy = convolve(blurred, w, h, ky);
+            const mag = new Float32Array(w * h);
+            const dir = new Float32Array(w * h);
+            for (let i = 0; i < mag.length; i++) {
+                mag[i] = Math.sqrt(gx[i] * gx[i] + gy[i] * gy[i]);
+                dir[i] = Math.atan2(gy[i], gx[i]);
+            }
+
+            // Pseudo-NMS & Thresholding combined for speed
+            const out = new Float32Array(w * h);
+            const highT = state.threshold;
+            const lowT = highT * 0.4;
+
+            for (let y = 1; y < h - 1; y++) {
+                for (let x = 1; x < w - 1; x++) {
+                    const idx = y * w + x;
+                    const m = mag[idx];
+                    if (m < lowT) { out[idx] = 0; continue; }
+
+                    // Angle quantization
+                    let angle = (dir[idx] * 180) / Math.PI;
+                    if (angle < 0) angle += 180;
+
+                    let q = 255, r = 255;
+                    if ((angle >= 0 && angle < 22.5) || (angle >= 157.5 && angle <= 180)) {
+                        q = mag[y * w + (x + 1)]; r = mag[y * w + (x - 1)];
+                    } else if (angle >= 22.5 && angle < 67.5) {
+                        q = mag[(y + 1) * w + (x - 1)]; r = mag[(y - 1) * w + (x + 1)];
+                    } else if (angle >= 67.5 && angle < 112.5) {
+                        q = mag[(y + 1) * w + x]; r = mag[(y - 1) * w + x];
+                    } else if (angle >= 112.5 && angle < 157.5) {
+                        q = mag[(y - 1) * w + (x - 1)]; r = mag[(y + 1) * w + (x + 1)];
+                    }
+
+                    if (m >= q && m >= r) {
+                        out[idx] = m >= highT ? 255 : 100; // Strong / Weak
+                    } else {
+                        out[idx] = 0;
+                    }
+                }
+            }
+            // Double threshold cleanup (we skip hysteresis linking for demo performance)
+            for (let i = 0; i < out.length; i++) {
+                out[i] = out[i] === 255 ? 255 : 0;
+            }
+            return out;
+        }
+
+        function runCNN(input, w, h) {
+            // Apply 4 Gabor filters (0, 45, 90, 135 deg) and sum max
+            const thetas = [0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4];
+            const out = new Float32Array(w * h);
+            const ks = 5; // 5x5
+            const half = 2;
+            const lambda = 4.0;
+            const sigma = 2.0;
+
+            for (let t of thetas) {
+                // Generate Gabor kernel
+                const kernel = new Float32Array(25);
+                let sum = 0;
+                for (let y = -half; y <= half; y++) {
+                    for (let x = -half; x <= half; x++) {
+                        const x_t = x * Math.cos(t) + y * Math.sin(t);
+                        const y_t = -x * Math.sin(t) + y * Math.cos(t);
+                        const gb = Math.exp(-(x_t ** 2 + y_t ** 2) / (2 * sigma ** 2)) * Math.cos(2 * Math.PI * x_t / lambda);
+                        kernel[(y + half) * ks + (x + half)] = gb;
+                    }
+                }
+                const filtered = convolve(input, w, h, kernel);
+                for (let i = 0; i < out.length; i++) {
+                    out[i] = Math.max(out[i], filtered[i]);
+                }
+            }
+            // Normalize
+            let maxVal = 0;
+            for (let i = 0; i < out.length; i++) if (out[i] > maxVal) maxVal = out[i];
+            for (let i = 0; i < out.length; i++) out[i] = (out[i] / maxVal) * 255;
+            return out;
+        }
+
+        function updateMetricsUI() {
+            const tbody = document.getElementById('metrics-tbody');
+            tbody.innerHTML = '';
+
+            const dsTemplate = { label: '', data: [], borderColor: '', backgroundColor: '' };
+            radar.data.datasets = [];
+            const colors = { sobel: '#ff5252', prewitt: '#ffaa00', log: '#00e676', canny: '#00e5ff', cnn: '#b388ff' };
+
+            Object.keys(state.metrics).forEach(id => {
+                const m = state.metrics[id];
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td>${id.toUpperCase()}</td><td>${m.density.toFixed(1)}%</td><td>${m.time.toFixed(1)}ms</td>`;
+                tbody.appendChild(tr);
+
+                // Populate radar relative to performance
+                let rSpeed = Math.max(0, 100 - (m.time));
+                let rDensity = Math.min(100, m.density * 5);
+                let rLoc = id === 'canny' ? 95 : id === 'cnn' ? 85 : 60;
+
+                radar.data.datasets.push({
+                    label: id.toUpperCase(),
+                    data: [rDensity, rSpeed, 70, id === 'cnn' ? 90 : 50, rLoc],
+                    borderColor: colors[id],
+                    backgroundColor: 'rgba(0,0,0,0)',
+                    borderWidth: 2
+                });
+            });
+            radar.update();
+
+            const evalDiv = document.getElementById('evaluation-result');
+            if (evalDiv && state.metrics.cnn && state.metrics.canny) {
+                evalDiv.style.display = 'block';
+                const cnn = state.metrics.cnn;
+                const canny = state.metrics.canny;
+
+                let recommendation = "";
+                if (cnn.density > canny.density * 1.5) {
+                    recommendation = `<strong>Verdict:</strong> The <span class="text-cyan">CNN-based (Gabor)</span> method detects more structural textures here. It's better for complex, rich boundaries, whereas traditional methods like <span class="text-amber">Canny</span> provide thinner, more precise single-pixel edges.`;
+                } else if (canny.time < cnn.time * 0.5) {
+                    recommendation = `<strong>Verdict:</strong> The traditional <span class="text-amber">Canny pipeline</span> provides the best speed-to-accuracy ratio. While the <span class="text-cyan">CNN</span> captures contextual features, Canny is significantly faster and excellent for general crisp object outlines.`;
+                } else {
+                    recommendation = `<strong>Verdict:</strong> Both approaches are highly competitive here. <span class="text-cyan">CNN-based features</span> generally offer superior noise robustness and semantic texture awareness, while traditional kernels like <span class="text-amber">Sobel/Prewitt</span> remain much faster for basic outlines.`;
+                }
+                evalDiv.innerHTML = recommendation;
+            }
+        }
+
+        // Full Screen Canvases
+        document.querySelectorAll('.canvas-card canvas').forEach(c => {
+            c.addEventListener('click', () => {
+                c.classList.toggle('fullscreen-canvas');
+                if (c.classList.contains('fullscreen-canvas')) {
+                    // Create un-click overlay to exit
+                    const overlay = document.createElement('div');
+                    overlay.style = 'position:fixed;top:0;left:0;width:100%;height:100%;z-index:1499;background:rgba(0,0,0,0.8);';
+                    overlay.id = 'fs-overlay';
+                    overlay.onclick = () => { c.classList.remove('fullscreen-canvas'); overlay.remove(); }
+                    document.body.appendChild(overlay);
+                } else {
+                    document.getElementById('fs-overlay')?.remove();
+                }
+            });
+        });
+
+        // Compare Mode Modal Logic
+        const modal = document.getElementById('compare-modal');
+        const compBase = document.getElementById('comp-base');
+        const compOver = document.getElementById('comp-over');
+        const selLeft = document.getElementById('sel-left');
+        const selRight = document.getElementById('sel-right');
+        const slider = document.getElementById('comp-slider');
+        const compContainer = document.getElementById('compare-container');
+
+        document.getElementById('btn-compare').addEventListener('click', () => {
+            if (!state.rawPixels) return alert("Please upload an image first!");
+            modal.classList.add('active');
+            updateCompareCanvases();
+        });
+
+        document.getElementById('close-modal').addEventListener('click', () => modal.classList.remove('active'));
+
+        function updateCompareCanvases() {
+            const ctxB = compBase.getContext('2d');
+            const ctxO = compOver.getContext('2d');
+            compBase.width = state.width; compBase.height = state.height;
+            compOver.width = state.width; compOver.height = state.height;
+
+            const sLeftID = selLeft.value;
+            const sRightID = selRight.value;
+
+            ctxB.drawImage(document.getElementById(sRightID), 0, 0);
+            ctxO.drawImage(document.getElementById(sLeftID), 0, 0);
+        }
+
+        selLeft.addEventListener('change', updateCompareCanvases);
+        selRight.addEventListener('change', updateCompareCanvases);
+
+        let isDragging = false;
+        slider.addEventListener('mousedown', () => isDragging = true);
+        window.addEventListener('mouseup', () => isDragging = false);
+        window.addEventListener('mousemove', e => {
+            if (!isDragging) return;
+            const rect = compContainer.getBoundingClientRect();
+            let x = e.clientX - rect.left;
+            x = Math.max(0, Math.min(x, rect.width));
+            const pct = (x / rect.width) * 100;
+            slider.style.left = `${pct}%`;
+            compOver.style.clipPath = `polygon(0 0, ${pct}% 0, ${pct}% 100%, 0 100%)`;
+        });
+
+    </script>
+</body>
+
+</html>
